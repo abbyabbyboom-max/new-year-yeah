@@ -75,8 +75,10 @@ h1 span{font:400 28px "Great Vibes",cursive;color:var(--cream)}
 #showimg{flex:1;min-height:0;width:100%;object-fit:contain}
 #cursor{position:fixed;width:26px;height:26px;margin:-13px;border:3px solid var(--gold);border-radius:50%;z-index:40;pointer-events:none}
 #camrow{grid-template-columns:1fr 1fr}
-#cam{width:100%;min-width:0;min-height:40px;font:700 15px var(--serif);color:var(--cream);background:var(--panel);border:1.5px solid var(--gold);border-radius:10px;padding:2px 6px;text-overflow:ellipsis}
-@media (orientation:landscape) and (max-height:500px){#cam{min-height:32px;font-size:13px}}
+#camwrap{display:flex;align-items:center;gap:6px;min-width:0}
+#cam{flex:1;width:100%;min-width:0;min-height:40px;font:700 15px var(--serif);color:var(--cream);background:var(--panel);border:1.5px solid var(--gold);border-radius:10px;padding:2px 6px;text-overflow:ellipsis}
+#camres{flex:none;font:700 13px/1 var(--serif);color:var(--gold);background:var(--panel);border:1px solid var(--gold);border-radius:8px;padding:4px 6px;white-space:nowrap}
+@media (orientation:landscape) and (max-height:500px){#cam{min-height:32px;font-size:13px}#camres{font-size:11px;padding:2px 4px}}
 </style>
 <div id="app">
  <div id="left">
@@ -97,7 +99,7 @@ h1 span{font:400 28px "Great Vibes",cursive;color:var(--cream)}
   <div class="row" id="frames"></div>
   <div class="row" id="filters"></div>
   <div class="row"><button id="single">1 photo 單張</button><button id="fx">🎉 Confetti</button><button id="full">⛶ Full screen</button></div>
-  <div class="row" id="camrow"><button id="play">▶ Slideshow 播放</button><select id="cam" aria-label="Camera 摄像头"><option value="">📷 Camera 摄像头</option></select></div>
+  <div class="row" id="camrow"><button id="play">▶ Slideshow 播放</button><div id="camwrap"><select id="cam" aria-label="Camera 摄像头"><option value="">📷 Camera 摄像头</option></select><span id="camres" aria-live="polite" hidden></span></div></div>
   <div id="guide">👉 frame · 👈 filter · ✊👍 start · ✋ next / wipe · ☝️ draw · 👋 snow · 🤘 confetti</div>
   <button id="hands">✋ Gestures: loading…</button>
  </div>
@@ -135,20 +137,28 @@ seg('frames',FRAMES,'frame');seg('filters',FILTERS,'filter');
 
 /* ---------- camera ---------- */
 let stream=null, starting=false;
-function camError(t){S.cam=false;$('errtext').textContent=t;$('err').hidden=false;$('card').hidden=true;say('Camera is off')}
+function camRes(){
+ const s=stream?.getVideoTracks()[0]?.getSettings?.();
+ const w=video.videoWidth||s?.width||0,h=video.videoHeight||s?.height||0;
+ return w&&h?`${w}×${h}`:'';
+}
+function showCamRes(){const el=$('camres'),r=S.cam?camRes():'';el.textContent=r;el.hidden=!r;return r}
+video.addEventListener('resize',showCamRes);
+function camError(t){S.cam=false;showCamRes();$('errtext').textContent=t;$('err').hidden=false;$('card').hidden=true;say('Camera is off')}
 async function startCamera(){
  if(starting)return;starting=true;$('err').hidden=true;say('Starting camera… tap Allow');
  try{
   if(!navigator.mediaDevices?.getUserMedia)throw{name:'NoAPI'};
   S.cam=false;stream?.getTracks().forEach(t=>t.stop());
-  const size={width:{ideal:1280},height:{ideal:960}},open=v=>navigator.mediaDevices.getUserMedia({video:{...v,...size},audio:false});
+  const size={width:{ideal:1920},height:{ideal:1080}},open=v=>navigator.mediaDevices.getUserMedia({video:{...v,...size},audio:false});
   const want=savedCam();let missed=false;
   /* the chosen camera first; if it is away (iPhone out of range), use the usual one */
   if(want)try{stream=await open({deviceId:{exact:want}})}catch(e){if(e.name==='NotAllowedError')throw e;missed=true;stream=await open({facingMode:'user'})}
   else stream=await open({facingMode:'user'});
   video.srcObject=stream;await video.play();
   stream.getVideoTracks()[0].onended=()=>camError('The camera stopped. Another app may have taken it.');
-  S.cam=true;say(missed?'Your chosen camera was not found, so another one is on.':'You are live. Pick a frame, then tap the red button.');
+  S.cam=true;const res=showCamRes();
+  say((missed?'Your chosen camera was not found, so another one is on.':'You are live. Pick a frame, then tap the red button.')+(res?` (${res})`:''));
   await listCams();
  }catch(e){
   const framed=window.top!==window;
@@ -167,7 +177,7 @@ async function listCams(){const s=$('cam');let all=[];
  if(s.dataset.key!==key){s.dataset.key=key;s.replaceChildren(...items.map(([v,t])=>new Option(t,v)))}
  if(items.some(([v])=>v===liveCam()))s.value=liveCam();return items.map(([v])=>v)}
 $('cam').onchange=async()=>{const id=$('cam').value;if(!id||S.busy)return;pickedCam=id;try{localStorage.booth_cam=id}catch(e){}
- await startCamera();if(S.cam&&liveCam()===id)say('Camera switched 已切换摄像头')};
+ await startCamera();if(S.cam&&liveCam()===id){const res=showCamRes();say('Camera switched 已切换摄像头'+(res?` (${res})`:''))}};
 navigator.mediaDevices?.addEventListener?.('devicechange',async()=>{const ids=await listCams(),want=savedCam();
  /* the chosen camera came back: switch to it, but never in the middle of the photos */
  if(want&&!S.busy&&ids.includes(want)&&(liveCam()!==want||dead()))startCamera()});
@@ -235,7 +245,7 @@ function bubble(c,x,y,r,col){disc(c,x,y,r,col);c.fillStyle='#fffc';for(const[a,b
 function garland(c,x0,y0,x1,y1,sag){c.strokeStyle='#3e8f4e';for(let k=0;k<2;k++){c.lineWidth=k?3:9;c.setLineDash(k?[]:[3,4]);c.beginPath();c.moveTo(x0,y0);c.quadraticCurveTo((x0+x1)/2,Math.max(y0,y1)+sag,x1,y1);c.stroke()}c.setLineDash([])}
 function geometry(f,W,H){
  if(f===0)return{x:0,y:H*.07,w:W,h:H*.77};
- if(f===1)return{x:W*.07,y:H*.06,w:W*.86,h:H*.86,round:40};
+ if(f===1)return{x:W*.07,y:H*.06,w:W*.86,h:H*.86,round:40*W/900};
  if(f===2)return{x:W*.09,y:H*.215,w:W*.82,h:H*.575,arch:true};
  if(f===3){const d=W*1.12;return{x:W/2-d/2,y:H/2-d/2,w:d,h:d,globe:true}}
  if(f===5)return{x:W*.085,y:H*.07,w:W*.83,h:H*.82};
@@ -302,41 +312,62 @@ function decor(c,f,W,H,g){const u=W/900;
   at(c,W*.4,H*.9,0,-.02,()=>{c.fillStyle='#fbf6e6';c.shadowColor='#0005';c.shadowBlur=10;c.fillRect(-W*.32,-34*u,W*.64,68*u)});title(c,W*.4,H*.9,Math.min(34*u,W*.038),'#8f1520')}}
 
 /* ---------- camera window, fog, snow, confetti ---------- */
-const sharp=mk(1200,900), sc=sharp.getContext('2d');
+const CAPTURE_W=1440, CAPTURE_H=1920;
+const sharp=mk(stage.width,stage.height), sc=sharp.getContext('2d');
+const hiSharp=mk(CAPTURE_W,CAPTURE_H), hsc=hiSharp.getContext('2d');
 const tiny=mk(48,36), tc=tiny.getContext('2d'), mid=mk(240,180), mc=mid.getContext('2d');
-const fog=mk(1200,900), fc=fog.getContext('2d'), mask=mk(1200,900), mx=mask.getContext('2d');
+const fog=mk(stage.width,stage.height), fc=fog.getContext('2d'), mask=mk(stage.width,stage.height), mx=mask.getContext('2d');
+const hiFog=mk(CAPTURE_W,CAPTURE_H), hfc=hiFog.getContext('2d');
 const noise=mk(256,256);{const n=noise.getContext('2d');for(let i=0;i<2600;i++){n.fillStyle=`rgba(255,255,255,${rnd(i)*.35})`;n.beginPath();n.arc(rnd(i+1)*256,rnd(i+2)*256,rnd(i+3)*2,0,TAU);n.fill()}}
 let flakes=[],bits=[],shakeAt=0;
 function refog(){mx.clearRect(0,0,mask.width,mask.height)}
-function coverDraw(c,W,H){const vw=video.videoWidth,vh=video.videoHeight;c.save();c.translate(W,0);c.scale(-1,1);
+function coverDraw(c,W,H){const vw=video.videoWidth,vh=video.videoHeight;c.save();c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high';c.translate(W,0);c.scale(-1,1);
  if(S.cam&&vw){const s=Math.max(W/vw,H/vh);c.drawImage(video,(W-vw*s)/2,(H-vh*s)/2,vw*s,vh*s)}else{c.fillStyle='#33404f';c.fillRect(0,0,W,H)}c.restore()}
-/* visible part of the frame window, in stage pixels */
-function area(){const g=geometry(S.frame,stage.width,stage.height),x=Math.max(0,g.x),y=Math.max(0,g.y);return{x,y,w:Math.min(stage.width,g.x+g.w)-x,h:Math.min(stage.height,g.y+g.h)-y}}
+/* visible part of the frame window, in target pixels (defaults to stage pixels) */
+function area(W=stage.width,H=stage.height){const g=geometry(S.frame,W,H),x=Math.max(0,g.x),y=Math.max(0,g.y);return{x,y,w:Math.min(W,g.x+g.w)-x,h:Math.min(H,g.y+g.h)-y}}
 function filterFx(c,W,H){const f=S.filter,ov=(op,col)=>{c.globalCompositeOperation=op;c.fillStyle=col;c.fillRect(0,0,W,H)};c.save();
  if(f===1){ov('saturation','rgba(128,128,128,.35)');ov('multiply','#ffe2b8');ov('screen','#1c1008')}
  else if(f===2){ov('saturation','#888');ov('soft-light','#000a')}
  else if(f===3){ov('soft-light','#ffc44d');ov('screen','#2a1b00')}
  else if(f===4){const g=c.createRadialGradient(W/2,H*.45,H*.1,W/2,H/2,W*.65);g.addColorStop(0,'#fff5');g.addColorStop(1,'#0009');ov('soft-light',g)}c.restore()}
-function render(){
- const W=stage.width,H=stage.height,f=S.frame,g=geometry(f,W,H),a=area();
- if(sharp.width!==W||sharp.height!==H){for(const k of[sharp,fog,mask]){k.width=W;k.height=H}}
- /* the camera fills the visible window */
- coverDraw(sc,a.w,a.h);filterFx(sc,a.w,a.h);
- background(ctx,f,W,H);ctx.save();
- if(g.tilt){ctx.translate(W/2,H/2);ctx.rotate(g.tilt);ctx.translate(-W/2,-H/2)}
- clipWin(ctx,g);ctx.clip();ctx.drawImage(sharp,0,0,a.w,a.h,a.x,a.y,a.w,a.h);
+function renderScene(targetCtx,W,H,advance=false){
+ const isStage=(W===stage.width&&H===stage.height);
+ let workSharp,wsc,workFog,wfc;
+ if(isStage){
+  if(sharp.width!==W||sharp.height!==H){sharp.width=fog.width=W;sharp.height=fog.height=H}
+  workSharp=sharp;wsc=sc;workFog=fog;wfc=fc;
+ }else{
+  if(hiSharp.width!==W||hiSharp.height!==H){hiSharp.width=hiFog.width=W;hiSharp.height=hiFog.height=H}
+  workSharp=hiSharp;wsc=hsc;workFog=hiFog;wfc=hfc;
+ }
+ const f=S.frame,g=geometry(f,W,H),a=area(W,H),sx=W/900,sy=H/1200,psx=W/stage.width,psy=H/stage.height;
+ /* the camera fills the visible window at full target resolution */
+ coverDraw(wsc,a.w,a.h);filterFx(wsc,a.w,a.h);
+ targetCtx.save();targetCtx.imageSmoothingEnabled=true;targetCtx.imageSmoothingQuality='high';
+ targetCtx.scale(sx,sy);background(targetCtx,f,900,1200);targetCtx.restore();
+ targetCtx.save();targetCtx.imageSmoothingEnabled=true;targetCtx.imageSmoothingQuality='high';
+ if(g.tilt){targetCtx.translate(W/2,H/2);targetCtx.rotate(g.tilt);targetCtx.translate(-W/2,-H/2)}
+ clipWin(targetCtx,g);targetCtx.clip();targetCtx.drawImage(workSharp,0,0,a.w,a.h,a.x,a.y,a.w,a.h);
  if(S.mode===1){
-  tc.drawImage(sharp,0,0,a.w,a.h,0,0,48,36);mc.imageSmoothingQuality='high';mc.drawImage(tiny,0,0,240,180);
-  fc.globalCompositeOperation='source-over';fc.clearRect(0,0,W,H);fc.drawImage(mid,a.x,a.y,a.w,a.h);fc.fillStyle='rgba(222,233,240,.55)';fc.fillRect(0,0,W,H);fc.fillStyle=fc.createPattern(noise,'repeat');fc.fillRect(0,0,W,H);
-  fc.globalCompositeOperation='destination-out';fc.drawImage(mask,0,0);ctx.drawImage(fog,0,0)}
- if(S.mode===2){const now=performance.now(),k=Math.max(0,1-(now-shakeAt)/4000);
-  if(!flakes.length)for(let i=0;i<170;i++)flakes.push({x:rnd(i)*W,y:rnd(i+50)*H,r:2+rnd(i+90)*5,p:rnd(i+7)*TAU});
-  ctx.fillStyle='#fffd';for(const p of flakes){const dx=p.x-W/2,dy=p.y-H/2;p.x+=Math.sin(now/900+p.p)*.7-dy*.035*k;p.y+=.8+p.r*.2+dx*.035*k;if(p.y>H){p.y=-5;p.x=Math.random()*W}p.x=(p.x+W)%W;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,TAU);ctx.fill()}}
- ctx.restore();ctx.save();
- if(g.tilt){ctx.translate(W/2,H/2);ctx.rotate(g.tilt);ctx.translate(-W/2,-H/2)}
- decor(ctx,f,W,H,g);ctx.restore();
- for(const b of bits){b.x+=b.vx;b.y+=b.vy;b.vy+=.35;b.a+=b.s;at(ctx,b.x,b.y,0,b.a,()=>{ctx.fillStyle=b.c;ctx.fillRect(-9,-5,18,10)})}bits=bits.filter(b=>b.y<H+20);
+  tc.drawImage(workSharp,0,0,a.w,a.h,0,0,48,36);mc.imageSmoothingEnabled=true;mc.imageSmoothingQuality='high';mc.drawImage(tiny,0,0,240,180);
+  wfc.globalCompositeOperation='source-over';wfc.clearRect(0,0,W,H);wfc.imageSmoothingEnabled=true;wfc.imageSmoothingQuality='high';
+  wfc.drawImage(mid,a.x,a.y,a.w,a.h);wfc.fillStyle='rgba(222,233,240,.55)';wfc.fillRect(0,0,W,H);
+  wfc.save();wfc.scale(sx,sy);wfc.fillStyle=wfc.createPattern(noise,'repeat');wfc.fillRect(0,0,900,1200);wfc.restore();
+  wfc.globalCompositeOperation='destination-out';wfc.drawImage(mask,0,0,mask.width,mask.height,0,0,W,H);
+  targetCtx.drawImage(workFog,0,0)}
+ if(S.mode===2){const SW=stage.width,SH=stage.height,now=performance.now(),k=Math.max(0,1-(now-shakeAt)/4000);
+  if(!flakes.length)for(let i=0;i<170;i++)flakes.push({x:rnd(i)*SW,y:rnd(i+50)*SH,r:2+rnd(i+90)*5,p:rnd(i+7)*TAU});
+  targetCtx.fillStyle='#fffd';for(const p of flakes){if(advance){const dx=p.x-SW/2,dy=p.y-SH/2;p.x+=Math.sin(now/900+p.p)*.7-dy*.035*k;p.y+=.8+p.r*.2+dx*.035*k;if(p.y>SH){p.y=-5;p.x=Math.random()*SW}p.x=(p.x+SW)%SW}
+   targetCtx.beginPath();targetCtx.arc(p.x*psx,p.y*psy,p.r*(psx+psy)/2,0,TAU);targetCtx.fill()}}
+ targetCtx.restore();targetCtx.save();targetCtx.imageSmoothingEnabled=true;targetCtx.imageSmoothingQuality='high';
+ targetCtx.scale(sx,sy);const g900=geometry(f,900,1200);
+ if(g900.tilt){targetCtx.translate(450,600);targetCtx.rotate(g900.tilt);targetCtx.translate(-450,-600)}
+ decor(targetCtx,f,900,1200,g900);targetCtx.restore();
+ for(const b of bits){if(advance){b.x+=b.vx;b.y+=b.vy;b.vy+=.35;b.a+=b.s}
+  at(targetCtx,b.x*psx,b.y*psy,0,b.a,()=>{targetCtx.fillStyle=b.c;targetCtx.fillRect(-9*psx,-5*psy,18*psx,10*psy)})}
+ if(advance)bits=bits.filter(b=>b.y<stage.height+20);
 }
+function render(){renderScene(ctx,stage.width,stage.height,true)}
 function confetti(){const W=stage.width;for(let i=0;i<140;i++)bits.push({x:W/2,y:stage.height*.6,vx:(Math.random()-.5)*26,vy:-Math.random()*22-3,a:Math.random()*6,s:(Math.random()-.5)*.4,c:['#d8b45a','#b3202e','#2f7a55','#f5ead2','#3a5fa8'][i%5]});say('🎉')}
 function shake(){shakeAt=performance.now();say('❄ Snow!')}
 /* fog strokes: smooth curve through midpoints, soft edge plus clear core */
@@ -437,8 +468,9 @@ addEventListener('keydown',e=>{if(showOpen()&&(e.key==='Escape'||e.key===' ')){e
 
 /* ---------- session and print ---------- */
 let shots=[], sheetBlob=null;
-const toBlob=c=>new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('no image')),'image/jpeg',.9));
-function tray(){[...$('tray').children].forEach((d,i)=>{d.classList.toggle('full',!!shots[i]);d.style.backgroundImage=shots[i]?`url(${shots[i].toDataURL('image/jpeg',.4)})`:''})}
+const toBlob=c=>new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('no image')),'image/jpeg',.95));
+function makeThumb(c){const t=mk(120,160),tc2=t.getContext('2d');tc2.imageSmoothingEnabled=true;tc2.imageSmoothingQuality='high';tc2.drawImage(c,0,0,t.width,t.height);return t.toDataURL('image/jpeg',.6)}
+function tray(){[...$('tray').children].forEach((d,i)=>{d.classList.toggle('full',!!shots[i]);d.style.backgroundImage=shots[i]?`url(${shots[i].thumbUrl||shots[i].toDataURL('image/jpeg',.4)})`:''})}
 async function session(count){
  clearTimeout(idleTimer);if(showOpen())stopShow();
  $('card').hidden=true;
@@ -451,7 +483,10 @@ async function session(count){
    for(let s=S.mode===1?5:3;s>0;s--){$('num').textContent=s;await sleep(1000)}
    $('count').hidden=true;
    if(!S.cam||dead()||video.readyState<2)throw new Error('camera');
-   render();const c=mk(stage.width,stage.height);c.getContext('2d').drawImage(stage,0,0);c.frame=S.frame;shots.push(c);tray();
+   render();
+   const c=mk(CAPTURE_W,CAPTURE_H);
+   renderScene(c.getContext('2d'),CAPTURE_W,CAPTURE_H,false);
+   c.frame=S.frame;c.thumbUrl=makeThumb(c);shots.push(c);tray();
    $('flash').animate([{opacity:1},{opacity:0}],350);await sleep(700)}
   if(count>1){await showPrint()}else{say('Saving…');const p=await addPhoto(await toBlob(shots[0]));say(p.state==='saved'?'Saved ✓':'Not saved. Open Saved photos to retry.')}
  }catch(e){console.error(e);say('That shot did not work. Tap the red button to try again.')}
@@ -465,14 +500,23 @@ function paperFill(x,f,W,H){const solid=col=>{x.fillStyle=col;x.fillRect(0,0,W,H
  else if(f===4){background(x,4,W,H)}
  else solid('#e8231c');
  return f===2||f===4?{ink:'#8f1520',date:'#2a1a10',hole:'#2a1a10'}:{ink:'#ffe39a',date:'#fff6e0',hole:'#f5ead2'}}
-function sheet(){const w=shots[0].width/2,h=shots[0].height/2,gap=28,side=90;
- const W=w+side*2,H=h*4+gap*3+310,c=mk(W,H),x=c.getContext('2d');
- const col=paperFill(x,shots[0].frame,W,H);
- x.fillStyle=col.hole;for(let p=40;p<H-40;p+=48){for(const q of[30,W-54]){x.beginPath();x.roundRect(q,p,24,24,6);x.fill()}}
- shots.forEach((s,i)=>x.drawImage(s,side,110+i*(h+gap),w,h));
- title(x,W/2,H-130,30,col.ink);x.fillStyle=col.date;x.textAlign='center';x.font='700 24px "Cormorant Garamond","Noto Serif TC",serif';
- x.fillText(new Date().toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})+' · 聖誕派對',W/2,H-72);
- bow(x,110,70,38);bow(x,W-110,70,38);return c}
+function sheet(){
+ const baseW=630,baseH=2794,w=Math.min(shots[0].width,1080),h=Math.round(w*shots[0].height/shots[0].width),k=w/450;
+ const W=Math.round(baseW*k),H=Math.round(baseH*k),c=mk(W,H),x=c.getContext('2d');
+ x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';
+ x.save();x.scale(k,k);
+ const col=paperFill(x,shots[0].frame,baseW,baseH);
+ x.fillStyle=col.hole;for(let p=40;p<baseH-40;p+=48){for(const q of[30,baseW-54]){x.beginPath();x.roundRect(q,p,24,24,6);x.fill()}}
+ x.restore();
+ const side=Math.round(90*k);
+ shots.forEach((s,i)=>x.drawImage(s,side,Math.round((110+i*628)*k),w,h));
+ x.save();x.scale(k,k);
+ title(x,baseW/2,baseH-130,30,col.ink);x.fillStyle=col.date;x.textAlign='center';x.font='700 24px "Cormorant Garamond","Noto Serif TC",serif';
+ x.fillText(new Date().toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})+' · 聖誕派對',baseW/2,baseH-72);
+ bow(x,110,70,38);bow(x,baseW-110,70,38);
+ x.restore();
+ return c;
+}
 async function showPrint(){$('printer').hidden=false;$('paper').style.animation='none';void $('paper').offsetWidth;$('paper').style.animation='';
  sheetBlob=await toBlob(sheet());$('paper').src=URL.createObjectURL(sheetBlob);$('pstate').textContent='Saving…';
  const p=await addPhoto(sheetBlob);$('pstate').textContent=p.state==='saved'?'Saved ✓':'Not saved. Open Saved photos to retry.';armIdle()}
